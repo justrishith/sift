@@ -19,3 +19,8 @@ vercel-deploy.log
 
 .vercel
 .env*
+
+# training data and artifacts
+ml/data/
+ml/out/
+

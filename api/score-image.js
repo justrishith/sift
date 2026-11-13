@@ -17,15 +17,21 @@ const MODELS = [
 const BATCH_MAX = 8;
 const MAX_IMAGE_CHARS = 3_000_000;
 
-const PROMPT = (n) => `You will receive ${n} image${n === 1 ? "" : "s"}, each preceded by a label (Image 1${n > 1 ? `..Image ${n}` : ""}).
+const PROMPT = (n) => `You are the second opinion in a two-stage AI-image detector. A fast on-device model already scored these ${n} image${n === 1 ? "" : "s"} as borderline, so each one is genuinely hard. Decide each on the pixels alone.
 
-For each image, decide whether it is an AI-generated photograph (including photorealistic output from diffusion or GAN models).
+Look for the tells that survive at web resolution:
+- Skin: pores, fine hair, wrinkles and blotchy tone in a real face. AI skin is often uniformly smooth, waxy, or airbrushed, with plastic specular highlights.
+- Hair and edges: individual strands and stray wisps in real photos. AI hair clumps into painted ribbons or melts into the background.
+- Eyes, teeth, ears, hands: asymmetric catchlights, natural gum and tooth variation, correct finger count and joints. AI produces extra or fused fingers, smeared teeth, and mirrored pupils.
+- Text and logos: real text is crisp or uniformly blurred by depth of field. AI text is garbled, duplicated, or dissolving.
+- Geometry and light: one coherent light direction, shadows that match, straight architectural lines, plausible reflections. AI warps railings, windows, jewellery and background figures, and adds impossible shadows.
+- Texture and noise: real photos carry sensor noise and JPEG blockiness. AI images are often unnaturally clean in flat areas and noisy in the wrong places, with synthetic bokeh discs.
 
-Score high only when the pixels show generative artifacts: impossible anatomy, melted or garbled text, inconsistent lighting or shadows, repeating textures, oversmooth skin, warped background geometry, synthetic bokeh, or diffusion noise.
+Do not score high for a real photograph that merely looks polished, is heavily retouched, is a screenshot, chart, logo, illustration, meme, or an image that only depicts AI.
 
-Score low for real photographs, screenshots, charts, infographics, logos, illustrations, memes, and images of text. An image that merely depicts or explains AI is not itself AI-generated.
+Use the full range: 0.0-0.2 clearly real, 0.2-0.4 probably real, 0.4-0.6 truly ambiguous, 0.6-0.8 probably generated, 0.8-1.0 clearly generated. Say "low" confidence when the evidence is thin.
 
-Be conservative. Return exactly ${n} result${n === 1 ? "" : "s"}, one per image, in order. JSON only.`;
+Return exactly ${n} result${n === 1 ? "" : "s"}, one per image, in order. JSON only.`;
 
 const SCHEMA = {
   type: "object",

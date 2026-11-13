@@ -1,5 +1,20 @@
 /* Sift — image shield */
 
+/* ------------------------------------------------------------------ */
+/* zero glimpse                                                        */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Nothing paints until it has been judged. The class is only on <html> while
+ * Sift is active for this page, and the shield sets data-sift-safe the moment
+ * an image is cleared — or when the failsafe gives up on it. Because this rule
+ * ships in the stylesheet, it applies from the very first paint, before any
+ * script has run.
+ */
+html.sift-shield img:not([data-sift-safe]) {
+  visibility: hidden !important;
+}
+
 img.sift-blurred {
   filter: blur(18px) saturate(0.9) brightness(0.97) !important;
   cursor: pointer !important;
@@ -119,6 +134,26 @@ img.sift-blurred {
     radial-gradient(80% 80% at 28% 18%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 62%),
     linear-gradient(155deg, rgba(196, 181, 253, 0.5), rgba(109, 40, 217, 0.38));
   animation: sift-cover-in 220ms ease both, sift-checking-pulse 1.6s ease-in-out infinite;
+}
+
+/* A slow sheen across a checking cover: the page is being read, not stalled. */
+.sift-cover-checking::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 255, 255, 0.26) 50%,
+    rgba(255, 255, 255, 0) 68%
+  );
+  transform: translateX(-130%);
+  animation: sift-sheen 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes sift-sheen {
+  to { transform: translateX(130%); }
 }
 
 .sift-cover-checking:hover .sift-cover-badge {

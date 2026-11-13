@@ -1,15 +1,12 @@
 /*
  * Sift — service worker
  * ---------------------
- * Two network calls, both server-side:
- *   - scorePage:   article text -> /api/score-page  -> one verdict for the page
- *   - scoreImages: up to 6 images -> /api/score-image -> one verdict per picture
- *
- * Vision calls are batched. One request for six pictures is much faster than
- * six requests, and it keeps the free tier happier.
- *
- * Verdicts are cached in chrome.storage.local for a week, so a reload is
- * instant and repeat pictures never hit Gemini again.
+ * Three judges, in order of speed:
+ *   - heuristic + the on-device ONNX model (offscreen document): free,
+ *     ~100ms, works offline, catches the obvious fakes outright
+ *   - verdicts cached in chrome.storage.local for a week
+ *   - Gemini via /api/score-image, only for images the local model cannot
+ *     confidently call (the borderline band)
  *
  * The Gemini key lives on the server. It never enters this bundle.
  *
@@ -22,6 +19,18 @@ const PAGE_URL = "https://sift-steel.vercel.app/api/score-page";
 const IMAGE_URL = "https://sift-steel.vercel.app/api/score-image";
 const PAGE_TIMEOUT_MS = 15000;
 const IMAGE_TIMEOUT_MS = 15000;
+const LOCAL_TIMEOUT_MS = 6000;
+// Thresholds come from ml/eval_matrix.py on 600 held-out pictures:
+//   block at 0.85 -> precision 0.996, recall 0.907 (0.4% of blocks are real)
+//   ask from 0.35 -> ~3% of AI pictures still clear without a second opinion,
+//                    ~2.5% of real photos wait for Gemini behind a cover
+const LOCAL_BLOCK_AT = 0.85; // on-device model: block outright, no network
+const LOCAL_ASK_AT = 0.35;   // on-device model: below this, clear outright;
+                             // between the two, ask Gemini
+// If the second opinion cannot be reached, the on-device score still decides:
+// above this the model leaned AI, so keep the cover instead of failing open
+// on a network hiccup. Precision at 0.65 measured 0.989.
+const LOCAL_FALLBACK_BLOCK_AT = 0.65;
 const PAGE_CACHE_LIMIT = 200;
 const IMAGE_CACHE_KEY = "siftImageVerdicts";
 const IMAGE_CACHE_MAX = 600;
@@ -147,10 +156,11 @@ function freshStats() {
 }
 
 async function getState() {
-  const stored = await chrome.storage.local.get(["enabled", "blurImages", "stats"]);
+  const stored = await chrome.storage.local.get(["enabled", "blurImages", "stats", "pausedSites"]);
   return {
     enabled: stored.enabled ?? true,
     blurImages: stored.blurImages ?? true,
+    pausedSites: Array.isArray(stored.pausedSites) ? stored.pausedSites : [],
     stats: stored.stats && stored.stats.week === weekKey() ? stored.stats : freshStats()
   };
 }
@@ -206,6 +216,68 @@ async function scorePage(msg) {
 }
 
 /* ------------------------------------------------------------------ */
+/* on-device model (offscreen document)                                */
+/* ------------------------------------------------------------------ */
+
+let offscreenPromise = null;
+
+function ensureOffscreen() {
+  if (offscreenPromise) return offscreenPromise;
+
+  offscreenPromise = (async () => {
+    const contexts = await chrome.runtime.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"]
+    });
+    if (contexts && contexts.length) return true;
+
+    await chrome.offscreen.createDocument({
+      url: "offscreen/onnx.html",
+      reasons: ["WORKERS"],
+      justification: "Run the on-device AI-image detector (ONNX model, WASM)"
+    });
+    return true;
+  })();
+
+  offscreenPromise.catch(() => {
+    offscreenPromise = null;
+  });
+  return offscreenPromise;
+}
+
+/*
+ * Ask the offscreen document to score images locally. Resolves null on any
+ * failure (model missing, timeout, no runtime) — the caller falls back to
+ * Gemini and the page never notices.
+ */
+function askLocal(items) {
+  return new Promise((resolve) => {
+    ensureOffscreen().then(() => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }, LOCAL_TIMEOUT_MS);
+
+      try {
+        chrome.runtime.sendMessage({ type: "localScores", items }, (reply) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (chrome.runtime.lastError) return resolve(null);
+          resolve(reply && reply.error ? null : reply);
+        });
+      } catch {
+        settled = true;
+        clearTimeout(timer);
+        resolve(null);
+      }
+    }).catch(() => resolve(null));
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* image scoring                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -220,10 +292,12 @@ function toBase64(buffer) {
   return btoa(binary);
 }
 
-/* Downscale before sending. Fewer tokens, smaller payload, same verdict. */
+/* Downscale before sending. Fewer tokens, smaller payload, same verdict.
+ * 768px keeps the skin-texture and lighting tells Gemini needs for the
+ * borderline band. */
 async function prepareImage(blob) {
   const bitmap = await createImageBitmap(blob);
-  const max = 512;
+  const max = 768;
   const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -315,6 +389,10 @@ async function scoreImages(msg) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
 
+  // Declared out here so the catch block can fall back to the on-device
+  // score when the second opinion is unreachable.
+  let localScores = null;
+
   try {
     const prepared = await Promise.allSettled(
       missing.map((item) => withTimeout(fetchAndPrepare(item.src, controller.signal), 6000))
@@ -357,21 +435,63 @@ async function scoreImages(msg) {
     }
 
     let total = 0;
-    const sent = [];
+    const geminiBatch = [];
+    const localItems = [];
+
     for (const item of payload) {
       if (total + item.data.length > MAX_BATCH_BASE64) break;
       total += item.data.length;
-      sent.push(item);
+      localItems.push(item);
     }
-    for (const item of payload.slice(sent.length)) {
+    for (const item of payload.slice(localItems.length)) {
       results[item.index] = { ok: false, blur: false, error: "batch-too-large" };
+    }
+
+    /* ---- judge 1: the on-device model ---- */
+
+    const localReply = await askLocal(
+      localItems.map(({ index, data, mime }) => ({ index, data, mime }))
+    );
+    if (localReply && Array.isArray(localReply.scores)) {
+      localScores = new Map(
+        localReply.scores.map((s) => [Number(s.index), s])
+      );
+    }
+
+    for (const item of localItems) {
+      const s = localScores && localScores.get(item.index);
+      if (!s || typeof s.ai !== "number" || Number.isNaN(s.ai)) {
+        geminiBatch.push(item); // model missing or failed: Gemini decides
+        continue;
+      }
+
+      if (s.ai >= LOCAL_BLOCK_AT) {
+        const verdict = { ai: s.ai, confidence: "high", blur: true, source: "local" };
+        results[item.index] = { ok: true, ...verdict };
+        setCached(item.src, item.hash, verdict);
+      } else if (s.ai >= LOCAL_ASK_AT) {
+        geminiBatch.push(item); // borderline: judge 2 decides
+      } else {
+        const verdict = { ai: s.ai, confidence: "high", blur: false, source: "local" };
+        results[item.index] = { ok: true, ...verdict };
+        setCached(item.src, item.hash, verdict);
+      }
+    }
+
+    /* ---- judge 2: Gemini, for the borderline band only ---- */
+
+    if (!geminiBatch.length) {
+      return {
+        ok: true,
+        results: items.map((item, i) => ({ src: item.src, ...(results[i] || { ok: false, blur: false }) }))
+      };
     }
 
     const res = await fetch(IMAGE_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        images: sent.map(({ mime, data }) => ({ image: data, mime }))
+        images: geminiBatch.map(({ mime, data }) => ({ image: data, mime }))
       }),
       signal: controller.signal
     });
@@ -383,8 +503,8 @@ async function scoreImages(msg) {
 
     const list = Array.isArray(data.results) ? data.results : [];
 
-    for (let i = 0; i < sent.length; i += 1) {
-      const item = sent[i];
+    for (let i = 0; i < geminiBatch.length; i += 1) {
+      const item = geminiBatch[i];
       const result = list[i];
 
       if (!result) {
@@ -395,7 +515,8 @@ async function scoreImages(msg) {
       const verdict = {
         ai: Number(result.ai) || 0,
         confidence: result.confidence || "low",
-        blur: Boolean(result.blur)
+        blur: Boolean(result.blur),
+        source: "gemini"
       };
 
       results[item.index] = { ok: true, ...verdict };
@@ -404,7 +525,25 @@ async function scoreImages(msg) {
   } catch (e) {
     const error = String((e && e.message) || e);
     for (const item of missing) {
-      if (!results[item.index]) results[item.index] = { ok: false, blur: false, error };
+      if (results[item.index]) continue;
+
+      // Judge 2 is unreachable. Do not fail open on the borderline band:
+      // if the on-device model leaned AI, keep the cover. Not cached, so a
+      // later visit can still get a proper second opinion.
+      const s = localScores && localScores.get(item.index);
+      if (s && typeof s.ai === "number" && s.ai >= LOCAL_FALLBACK_BLOCK_AT) {
+        results[item.index] = {
+          ok: true,
+          ai: s.ai,
+          confidence: "low",
+          blur: true,
+          source: "local-fallback",
+          error
+        };
+        continue;
+      }
+
+      results[item.index] = { ok: false, blur: false, error };
     }
   } finally {
     clearTimeout(timer);

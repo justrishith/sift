@@ -6,110 +6,242 @@
 <style>
   :root {
     --ink: #1b1033;
+    --ink-soft: #4b4459;
     --muted: #6f6685;
     --violet: #7c3aed;
-    --line: #e2daf2;
+    --violet-soft: #ede6ff;
+    --surface: #fbf9ff;
+    --card: #ffffff;
+    --line: #ece5f8;
   }
   * { box-sizing: border-box; }
   body {
-    width: 280px;
+    width: 308px;
     margin: 0;
-    padding: 18px;
-    background: #faf8ff;
+    padding: 0;
+    background: var(--surface);
     color: var(--ink);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
+    -webkit-font-smoothing: antialiased;
   }
+
+  /* ---------- header ---------- */
   header {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--line);
+    padding: 16px 18px 14px;
   }
-  header img { width: 34px; height: 34px; }
-  header strong {
+  header img { width: 30px; height: 30px; flex: none; }
+  .brand {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+  .brand span { color: var(--violet); }
+  .tagline {
     display: block;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-size: 20px;
-    font-weight: 650;
-    letter-spacing: -0.055em;
+    margin-top: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--muted);
   }
-  header span { color: var(--muted); font-size: 12px; }
+  .version {
+    margin-left: auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--violet-soft);
+    color: #5b21b6;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  /* ---------- stat ---------- */
+  .stat {
+    margin: 0 18px 14px;
+    padding: 18px 18px 16px;
+    border-radius: 16px;
+    background: linear-gradient(158deg, #22003f, #3b125e);
+    color: #f3e8ff;
+    position: relative;
+    overflow: hidden;
+  }
+  .stat::after {
+    content: "";
+    position: absolute;
+    inset: auto -30% -60% 20%;
+    height: 120px;
+    background: radial-gradient(closest-side, rgba(168, 126, 206, 0.55), transparent);
+    pointer-events: none;
+  }
+  .stat-num {
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    line-height: 1;
+    color: #fff;
+  }
+  .stat-label {
+    margin-top: 6px;
+    font-size: 12px;
+    color: rgba(243, 232, 255, 0.72);
+  }
+
+  /* ---------- rows ---------- */
+  .rows {
+    margin: 0 18px;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 16px 0;
-    border-bottom: 1px solid var(--line);
+    padding: 13px 15px;
+    cursor: pointer;
   }
-  .row span { font-weight: 600; }
-  input[type="checkbox"] {
+  .row + .row { border-top: 1px solid var(--line); }
+  .row-text { min-width: 0; }
+  .row-title {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---------- switch ---------- */
+  .switch {
     appearance: none;
-    width: 44px;
-    height: 26px;
+    -webkit-appearance: none;
+    flex: none;
+    width: 40px;
+    height: 23px;
+    margin: 0;
     border-radius: 999px;
-    background: #d8cff0;
+    background: #ddd6ea;
     position: relative;
     cursor: pointer;
-    transition: background 140ms ease;
-    flex: none;
+    transition: background 160ms ease;
   }
-  input[type="checkbox"]::after {
+  .switch::after {
     content: "";
     position: absolute;
     top: 3px;
     left: 3px;
-    width: 20px;
-    height: 20px;
+    width: 17px;
+    height: 17px;
     border-radius: 50%;
     background: #fff;
-    transition: transform 140ms ease;
+    box-shadow: 0 1px 3px rgba(27, 16, 51, 0.28);
+    transition: transform 160ms cubic-bezier(0.4, 0, 0.2, 1);
   }
-  input[type="checkbox"]:checked { background: var(--violet); }
-  input[type="checkbox"]:checked::after { transform: translateX(18px); }
-  input[type="checkbox"]:focus-visible {
-    outline: 3px solid var(--violet);
-    outline-offset: 2px;
+  .switch:checked { background: var(--violet); }
+  .switch:checked::after { transform: translateX(17px); }
+  .switch:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
+  /* ---------- engine ---------- */
+  .engine {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 14px 18px 0;
+    padding: 10px 13px;
+    border-radius: 12px;
+    background: var(--violet-soft);
+    font-size: 11.5px;
+    color: #4c1d95;
   }
-  #status {
-    margin: 14px 0;
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #9ca3af;
+    flex: none;
+  }
+  .dot.ready { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16); }
+  .engine b { font-weight: 650; }
+
+  /* ---------- footer ---------- */
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 18px 16px;
+    font-size: 11px;
     color: var(--muted);
-    font-size: 12px;
-    line-height: 1.5;
   }
-  a {
-    display: block;
-    text-align: center;
-    padding: 10px;
-    border-radius: 999px;
-    background: linear-gradient(120deg, #5b21b6, #7c3aed 60%, #a78bfa);
-    color: #fff;
+  footer a {
+    color: var(--violet);
+    font-weight: 650;
     text-decoration: none;
-    font-weight: 600;
   }
-  a:hover { filter: brightness(1.06); }
+  footer a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
-  <header>
-    <img src="../icons/icon48.png" alt="">
-    <div>
-      <strong>sift<span style="color:#7c3aed">.</span></strong>
-      <span>a very polite AI filter</span>
-    </div>
-  </header>
 
+<header>
+  <img src="../icons/flower.svg" alt="">
+  <div>
+    <div class="brand">sift<span>.</span></div>
+    <span class="tagline">the AI slop blocker</span>
+  </div>
+  <span class="version" id="version">v0.6</span>
+</header>
+
+<div class="stat">
+  <div class="stat-num" id="statNum">0</div>
+  <div class="stat-label" id="statLabel">pictures covered this week</div>
+</div>
+
+<div class="rows">
   <label class="row">
-    <span>Blur AI images</span>
-    <input id="toggle" type="checkbox">
+    <span class="row-text">
+      <span class="row-title">Blur AI images</span>
+      <span class="row-sub">cover first, decide in milliseconds</span>
+    </span>
+    <input class="switch" id="toggle" type="checkbox">
   </label>
 
-  <p id="status"></p>
+  <label class="row" id="siteRow" hidden>
+    <span class="row-text">
+      <span class="row-title" id="siteLabel">Pause on this site</span>
+      <span class="row-sub">leave this site exactly as it is</span>
+    </span>
+    <input class="switch" id="siteToggle" type="checkbox">
+  </label>
+</div>
 
-  <a href="https://sift-steel.vercel.app/slop.html#sift-demo" target="_blank" rel="noopener">Open the demo</a>
+<div class="engine" id="engine">
+  <span class="dot" id="engineDot"></span>
+  <span id="engineText">checking the on-device model…</span>
+</div>
 
-  <script src="popup.js"></script>
+<footer>
+  <span>runs locally · no account</span>
+  <a href="https://sift-steel.vercel.app/slop.html#sift-demo" target="_blank" rel="noopener">See it block →</a>
+</footer>
+
+<script src="popup.js"></script>
 </body>
 </html>

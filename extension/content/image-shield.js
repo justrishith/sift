@@ -1,21 +1,24 @@
 /*
  * Sift — image shield
  * -------------------
- * Three ways an image gets blocked:
+ * Zero glimpse, structurally. The stylesheet hides every image on the page
+ * from the first paint, and an image only becomes visible when Sift has
+ * judged it real (or when the failsafe gives up on it). There is no window
+ * in which pixels can be seen before a verdict — not even one frame.
+ *
+ * The order is: hide everything -> judge -> reveal the real, cover the fake.
+ *
+ * Three ways an image ends up blocked:
  *   1. the page is judged AI slop  -> every content image gets a cover
- *   2. one image matches a known-generator heuristic -> covered instantly
- *   3. one image is judged AI by vision -> that image gets a cover
+ *   2. the on-device model or a known-generator heuristic says AI instantly
+ *   3. Gemini's second opinion says AI on a borderline image
  *
  * Blocked images get a soft lilac cover with a flower, a "blocked by sift"
  * badge, and a "tap to peek" hint. Clicking a cover reveals that one picture.
  * A first click can never follow the link behind the image.
  *
- * There is no glimpse: images near the viewport get a neutral "sift is
- * checking" cover before their verdict arrives, and images further out are
- * scored silently one to two viewports ahead. Vision now runs on every page
- * (article pages included); a whole-page verdict still overrides.
- *
- * Sift fails open: no verdict means no blur.
+ * Sift fails open: no verdict, or a verdict that never arrives, means the
+ * image is revealed. A broken classifier must never blank a page.
  */
 
 (() => {
@@ -25,11 +28,15 @@
   const SCORE_MIN_WIDTH = 128;  // per-image vision: covers grid thumbnails
   const SCORE_MIN_HEIGHT = 96;
   const MAX_BLUR_IMAGES = 120;
-  const MAX_SCORE_CALLS = 36;   // images scored per page; keeps the free tier sane
+  const MAX_SCORE_CALLS = 120;  // safety cap per page; local scoring is free,
+                                // only the borderline band reaches Gemini
   const BATCH_SIZE = 6;
   const BATCH_DELAY_MS = 60;
-  const PREFETCH_MARGIN = "1000px 0px 1000px 0px"; // score 1-2 viewports early
-  const MAX_CHECKING = 24;      // checking covers on screen at once
+  const PREFETCH_MARGIN = "2600px 0px 2600px 0px"; // score 2-3 viewports early
+  const MAX_CHECKING = 80;      // checking covers on screen at once
+  const CHECKING_TTL_MS = 8000; // a cover that never resolves fails open
+  const FAILSAFE_MS = 6000;     // nothing stays hidden longer than this
+  const HIDE_CLASS = "sift-shield";
 
   /*
    * Instant local pre-blocks. A high-precision hit covers the image with
@@ -81,7 +88,65 @@
     img.src = flowerUrl;
     img.alt = "";
     img.setAttribute("aria-hidden", "true");
+    // Our own overlay art must never be hidden by the shield rule.
+    img.dataset.siftSafe = "1";
     return img;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* zero glimpse: nothing is painted before it is judged                */
+  /* ------------------------------------------------------------------ */
+
+  /*
+   * The stylesheet hides `img:not([data-sift-safe])` while <html> carries
+   * the shield class. Hiding is synchronous and happens before the parser
+   * can paint a single image; revealing is deliberate.
+   */
+  function armHide() {
+    const apply = () => {
+      try {
+        document.documentElement.classList.add(HIDE_CLASS);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    if (apply()) return;
+
+    // Very early document_start: <html> does not exist yet. Apply the moment
+    // the parser creates it, before any image inside it can paint.
+    try {
+      const obs = new MutationObserver(() => {
+        if (apply()) obs.disconnect();
+      });
+      obs.observe(document, { childList: true, subtree: true });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function disarmHide() {
+    try {
+      document.documentElement.classList.remove(HIDE_CLASS);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /* Judged real, too small to matter, or out of budget: let it paint. */
+  function markSafe(img, why = "clear") {
+    if (!(img instanceof HTMLImageElement)) return;
+    img.dataset.siftSafe = "1";
+    img.dataset.siftWhy = why;
+  }
+
+  function markAllSafe() {
+    for (const img of document.querySelectorAll("img")) markSafe(img, "off");
+  }
+
+  function isSafe(img) {
+    return img.dataset.siftSafe === "1";
   }
 
   /* ------------------------------------------------------------------ */
@@ -194,8 +259,16 @@
 
     cover.append(badge, mark, hint);
 
-    const entry = { cover, parent, observer: null, checking, blocker: null, img };
+    const entry = { cover, parent, observer: null, checking, blocker: null, img, since: Date.now(), ttl: null };
     covers.set(img, entry);
+
+    // A checking cover that never resolves must not blank the image forever.
+    if (checking) {
+      entry.ttl = window.setTimeout(() => {
+        const live = covers.get(img);
+        if (live && live.checking) removeCover(img);
+      }, CHECKING_TTL_MS);
+    }
 
     if (checking) {
       // While checking, no pointer event may reach the image or its link.
@@ -240,6 +313,10 @@
 
   function upgradeCover(entry) {
     entry.checking = false;
+    if (entry.ttl) {
+      clearTimeout(entry.ttl);
+      entry.ttl = null;
+    }
     const { cover } = entry;
 
     cover.classList.remove("sift-cover-checking");
@@ -251,9 +328,16 @@
   }
 
   function removeCover(img) {
+    // Whatever happens next, this image is allowed to paint again.
+    markSafe(img);
+
     const entry = covers.get(img);
     if (!entry) return;
 
+    if (entry.ttl) {
+      clearTimeout(entry.ttl);
+      entry.ttl = null;
+    }
     entry.observer.disconnect();
     entry.cover.classList.add("sift-cover-out");
     entry.cover.disabled = true;
@@ -389,13 +473,53 @@
     return true;
   }
 
+  /* An image with no fetchable http(s) source — an inline data URI, a blob,
+   * an SVG logo — can never be judged, so it must never be hidden. An image
+   * with no source at all is not furniture yet: a script may still fill it. */
+  function neverJudge(img) {
+    const src = img.currentSrc || img.src || "";
+    if (!src) return false;
+    if (!/^https?:/.test(src)) return true;
+    if (/\.svg(\?|$)/i.test(src)) return true;
+    return false;
+  }
+
+  function hasSource(img) {
+    return Boolean(img.currentSrc || img.src || "");
+  }
+
   function observe(img) {
     if (!enabled || flagged) return;
     if (!(img instanceof HTMLImageElement)) return;
     if (scored.has(img)) return;
     if (img.dataset.siftBlurred === "1" || img.dataset.siftRevealed === "1") return;
 
+    // No source yet: wait for the attribute observer to hand it back.
+    if (!hasSource(img)) return;
+
+    if (neverJudge(img)) {
+      // Page furniture, not content: reveal it without a round trip.
+      markSafe(img, "furniture");
+      return;
+    }
+
+    // A laid-out box this small is an icon or a spacer, not a picture.
+    const rect = img.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && (rect.width < 64 || rect.height < 48)) {
+      markSafe(img, "furniture");
+      return;
+    }
+
     io.observe(img);
+  }
+
+  /* The checking cover is the zero-glimpse guarantee: what the reader can
+   * already see gets covered before its pixels are judged, and the verdict
+   * either upgrades or removes it. Covering needs a real layout box, not
+   * decoded pixels. */
+  function displayBoxBigEnough(img) {
+    const rect = img.getBoundingClientRect();
+    return rect.width >= 100 && rect.height >= 75;
   }
 
   function enqueue(img, inView = true) {
@@ -404,8 +528,22 @@
     if (scored.has(img)) return;
     if (img.dataset.siftBlurred === "1" || img.dataset.siftRevealed === "1") return;
 
+    // Cover first, decide later. Nothing the reader can see is left bare
+    // while a verdict is on its way.
+    if (inView && checkingCount() < MAX_CHECKING && displayBoxBigEnough(img)) {
+      addCover(img, true);
+    }
+
     if (img.naturalWidth === 0) {
       img.addEventListener("load", () => enqueue(img, inView), { once: true });
+      img.addEventListener(
+        "error",
+        () => {
+          scored.add(img);
+          removeCover(img);
+        },
+        { once: true }
+      );
       return;
     }
 
@@ -418,16 +556,25 @@
       return;
     }
 
-    if (!isScorableImage(img)) return;
-    if (scoreCalls >= MAX_SCORE_CALLS) return;
+    if (!isScorableImage(img)) {
+      // Icons, sprites and data-URLs are never judged; reveal them now.
+      removeCover(img);
+      return;
+    }
+    if (scoreCalls >= MAX_SCORE_CALLS) {
+      // Out of budget for this page: fail open rather than blank.
+      removeCover(img);
+      return;
+    }
 
     scored.add(img);
     scoreCalls += 1;
 
-    // Cover what the reader can already see, then resolve it from the
-    // batched verdict. Images further out are scored silently so the
-    // verdict is ready before they scroll in.
-    if (inView && checkingCount() < MAX_CHECKING) addCover(img, true);
+    // Deadline: an image scored off-screen has no cover, so nothing else
+    // would ever reveal it if the judge stalled.
+    window.setTimeout(() => {
+      if (!covers.has(img) && img.dataset.siftBlurred !== "1") markSafe(img);
+    }, CHECKING_TTL_MS * 2);
 
     pending.push({
       img,
@@ -478,13 +625,13 @@
 
         if (!verdict || verdict.ok === false) {
           // Fail open, and do not leave the reader staring at a spinner.
-          if (entry && entry.checking) removeCover(item.img);
+          removeCover(item.img);
           continue;
         }
 
         if (verdict.blur) {
           blurImage(item.img, verdict);
-        } else if (entry && entry.checking) {
+        } else {
           removeCover(item.img);
         }
       }
@@ -533,6 +680,22 @@
   function watchDom() {
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
+        if (mutation.type === "attributes") {
+          // A lazy loader swapped in a real picture after we cleared the
+          // placeholder: judge the real thing, not the placeholder.
+          const img = mutation.target;
+          if (
+            img instanceof HTMLImageElement &&
+            img.dataset.siftSafe === "1" &&
+            img.dataset.siftWhy === "furniture" &&
+            /^https?:/.test(img.currentSrc || img.src || "")
+          ) {
+            delete img.dataset.siftSafe;
+            observe(img);
+          }
+          continue;
+        }
+
         for (const node of mutation.addedNodes) {
           if (node.nodeType !== 1) continue;
 
@@ -557,7 +720,12 @@
       }
     });
 
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src", "srcset"]
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -634,29 +802,69 @@
     // ask whether Sift is on.
     let stored = {};
     try {
-      stored = await chrome.storage.local.get(["enabled", "blurImages"]);
+      stored = await chrome.storage.local.get(["enabled", "blurImages", "pausedSites"]);
     } catch {
       stored = {};
     }
 
     enabled = stored.enabled !== false && stored.blurImages !== false;
-    if (!enabled) return;
+    const paused = Array.isArray(stored.pausedSites) ? stored.pausedSites : [];
 
-    scan(document);
+    if (!enabled || paused.includes(location.hostname)) {
+      // Sift is off here: give the page back, untouched.
+      disarmHide();
+      markAllSafe();
+      return;
+    }
+
+    // Settings say on. The shield class was already applied synchronously at
+    // document_start, so nothing has painted uncovered in the meantime.
+    armHide();
     watchDom();
+    scan(document);
+    document.addEventListener("DOMContentLoaded", () => scan(document), { once: true });
+    startFailsafe();
+  }
+
+  /*
+   * Nothing the reader can see stays hidden forever. The sweep only touches
+   * images inside the viewport: a slow or broken judge can never leave a
+   * page full of blank rectangles. Images below the fold are left alone —
+   * they are not hidden by anything, and marking them safe here would make
+   * them unjudgeable later, so they would paint uncovered the moment the
+   * reader scrolled to them.
+   */
+  function startFailsafe() {
+    const sweep = () => {
+      if (!enabled) return;
+      for (const img of document.querySelectorAll("img")) {
+        if (covers.has(img)) continue; // a cover owns it
+        if (scored.has(img)) continue; // a verdict is still on its way
+        const rect = img.getBoundingClientRect();
+        const visible =
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.top < window.innerHeight &&
+          rect.bottom > 0 &&
+          rect.left < window.innerWidth &&
+          rect.right > 0;
+        if (!visible) continue;
+        markSafe(img, "failsafe");
+      }
+      window.setTimeout(sweep, FAILSAFE_MS);
+    };
+    window.setTimeout(sweep, FAILSAFE_MS);
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    if (changes.enabled || changes.blurImages) location.reload();
+    if (changes.enabled || changes.blurImages || changes.pausedSites) location.reload();
   });
 
-  // The gate must exist before the page's own scripts register theirs.
+  // Both of these must exist before the page's own scripts run: the gate
+  // stops clicks, and the shield class stops the very first paint.
+  armHide();
   armGate();
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", boot, { once: true });
-  } else {
-    boot();
-  }
+  boot();
 })();

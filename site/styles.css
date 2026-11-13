@@ -1044,6 +1044,8 @@ button:focus-visible {
 /* ---------------- article ---------------- */
 
 .article-head {
+  max-width: var(--measure);
+  margin-inline: auto;
   padding: clamp(2.5rem, 6vw, 4rem) 0 1.75rem;
   border-bottom: 1px solid var(--line);
 }
@@ -1088,6 +1090,7 @@ button:focus-visible {
 
 .article-body {
   max-width: var(--measure);
+  margin-inline: auto;
   padding: 2rem 0 3rem;
   font-size: 1.06rem;
   line-height: 1.75;
