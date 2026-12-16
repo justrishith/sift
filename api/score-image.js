@@ -17,17 +17,20 @@ const MODELS = [
 const BATCH_MAX = 8;
 const MAX_IMAGE_CHARS = 3_000_000;
 
-const PROMPT = (n) => `You are the second opinion in a two-stage AI-image detector. A fast on-device model already scored these ${n} image${n === 1 ? "" : "s"} as borderline, so each one is genuinely hard. Decide each on the pixels alone.
+const PROMPT = (n) => `You are the second opinion in a two-stage AI-image detector. Examine each of these ${n} image${n === 1 ? "" : "s"} and decide, for each, whether it is an AI-generated photograph or a real photograph.
 
-Look for the tells that survive at web resolution:
-- Skin: pores, fine hair, wrinkles and blotchy tone in a real face. AI skin is often uniformly smooth, waxy, or airbrushed, with plastic specular highlights.
-- Hair and edges: individual strands and stray wisps in real photos. AI hair clumps into painted ribbons or melts into the background.
-- Eyes, teeth, ears, hands: asymmetric catchlights, natural gum and tooth variation, correct finger count and joints. AI produces extra or fused fingers, smeared teeth, and mirrored pupils.
-- Text and logos: real text is crisp or uniformly blurred by depth of field. AI text is garbled, duplicated, or dissolving.
-- Geometry and light: one coherent light direction, shadows that match, straight architectural lines, plausible reflections. AI warps railings, windows, jewellery and background figures, and adds impossible shadows.
-- Texture and noise: real photos carry sensor noise and JPEG blockiness. AI images are often unnaturally clean in flat areas and noisy in the wrong places, with synthetic bokeh discs.
+Work in this order for every image:
 
-Do not score high for a real photograph that merely looks polished, is heavily retouched, is a screenshot, chart, logo, illustration, meme, or an image that only depicts AI.
+1. List the concrete AI artefacts you can actually see (ai_evidence). Only name what is visible: fused or extra fingers, melted or duplicated background figures, warped railings or window grids, garbled or dissolving text, mirrored pupils, plastic waxy skin with no pores, impossible shadows, synthetic bokeh discs, geometry that does not close. If you cannot point at a specific place in the picture, do not list it.
+2. List the concrete real-photograph cues you can actually see (real_evidence): legible small text on signs, screens, boards or labels; sensor noise and JPEG blockiness; motion blur; candid unposed people mid-gesture; cluttered background with many unrelated objects; correct occlusion; lens flare; two or more photographs laid out side by side as an editorial composite.
+3. Only then give ai (0 to 1) and confidence.
+
+Weight these deliberately:
+- Heavy sharpening, high contrast, saturation boost and noise reduction are normal wire-service and newsroom processing. They are NOT evidence of AI generation.
+- Press, news and stock photography of ordinary events — crowds, press conferences, buildings, animals, ceremonies — is real. Score it low unless you can name specific AI artefacts.
+- A side-by-side or multi-panel composite of two real photographs is an editorial layout, not a generated image.
+- Dense, legible, correctly spelled text is strong evidence of a real photograph.
+- Screenshots, charts, logos, diagrams, illustrations and memes are not AI photographs; score them low.
 
 Use the full range: 0.0-0.2 clearly real, 0.2-0.4 probably real, 0.4-0.6 truly ambiguous, 0.6-0.8 probably generated, 0.8-1.0 clearly generated. Say "low" confidence when the evidence is thin.
 
@@ -42,6 +45,16 @@ const SCHEMA = {
         type: "object",
         properties: {
           index: { type: "integer", description: "1-based image number" },
+          ai_evidence: {
+            type: "array",
+            description: "Concrete visible AI artefacts. Empty when there are none.",
+            items: { type: "string" },
+          },
+          real_evidence: {
+            type: "array",
+            description: "Concrete visible real-photograph cues. Empty when there are none.",
+            items: { type: "string" },
+          },
           ai: { type: "number", description: "0 to 1 probability that this is an AI-generated photograph" },
           confidence: { type: "string", enum: ["low", "medium", "high"] },
         },
@@ -116,10 +129,16 @@ function normalize(results, count) {
     const result = byIndex.get(i + 1) || results[i] || {};
     const ai = Math.max(0, Math.min(1, Number(result.ai) || 0));
     const confidence = result.confidence || "low";
+    const aiEvidence = Array.isArray(result.ai_evidence) ? result.ai_evidence.filter(Boolean) : [];
+    const realEvidence = Array.isArray(result.real_evidence) ? result.real_evidence.filter(Boolean) : [];
     return {
       ai,
       confidence,
-      blur: ai >= 0.75 && confidence !== "low",
+      evidence: aiEvidence.slice(0, 3),
+      // Covering a picture needs a confident call AND at least two named
+      // artefacts. A bare high number is what misfires on wire-service
+      // photography, where heavy processing reads as synthetic.
+      blur: ai >= 0.8 && confidence === "high" && aiEvidence.length >= 2 && realEvidence.length === 0,
     };
   });
 }

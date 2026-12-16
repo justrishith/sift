@@ -6,6 +6,10 @@ const siteLabel = document.getElementById("siteLabel");
 const siteToggle = document.getElementById("siteToggle");
 const statNum = document.getElementById("statNum");
 const statLabel = document.getElementById("statLabel");
+const statPages = document.getElementById("statPages");
+const statTab = document.getElementById("statTab");
+const statTabLabel = document.getElementById("statTabLabel");
+const keysRow = document.getElementById("keysRow");
 const engineDot = document.getElementById("engineDot");
 const engineText = document.getElementById("engineText");
 const versionEl = document.getElementById("version");
@@ -19,16 +23,6 @@ try {
   versionEl.textContent = `v${v.replace(/\.0$/, "")}`;
 } catch {
   /* ignore */
-}
-
-async function activeHost() {
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !tab.url || !/^https?:/i.test(tab.url)) return "";
-    return new URL(tab.url).hostname;
-  } catch {
-    return "";
-  }
 }
 
 function shortHost(host) {
@@ -54,11 +48,27 @@ function renderEngine(ready) {
     : "<b>Second opinion</b> · model not in this build";
 }
 
+/* How many covers the page the user is actually looking at carries right
+ * now. Asked the content script, so the number is the tab's truth even
+ * when the weekly counter has already been flushed. */
+function tabCovers(tabId) {
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.sendMessage(tabId, { type: "siftCount" }, (reply) => {
+        if (chrome.runtime.lastError) return resolve(null);
+        resolve(reply || null);
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 async function render() {
   try {
-    const [state, host, ready] = await Promise.all([
+    const [state, tab, ready] = await Promise.all([
       chrome.runtime.sendMessage({ type: "getState" }),
-      activeHost(),
+      chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => t || null),
       modelReady()
     ]);
 
@@ -69,17 +79,31 @@ async function render() {
     statLabel.textContent = n
       ? `${n === 1 ? "picture" : "pictures"} covered this week`
       : "No pictures covered yet this week";
+    statPages.textContent = (state.stats ? state.stats.pages : 0).toLocaleString();
 
     renderEngine(ready);
 
-    siteHost = host;
-    if (host && state.enabled) {
-      const paused = state.pausedSites.includes(host);
+    siteHost = tab && tab.url && /^https?:/i.test(tab.url) ? new URL(tab.url).hostname : "";
+    if (siteHost && state.enabled) {
+      const paused = state.pausedSites.includes(siteHost);
       siteRow.hidden = false;
-      siteLabel.textContent = `Pause on ${shortHost(host)}`;
+      siteLabel.textContent = `Pause on ${shortHost(siteHost)}`;
       siteToggle.checked = paused;
     } else {
       siteRow.hidden = true;
+    }
+
+    keysRow.hidden = false;
+
+    if (siteHost && tab && typeof tab.id === "number") {
+      const counts = await tabCovers(tab.id);
+      if (counts) {
+        statTab.textContent = String(counts.covers);
+        statTabLabel.textContent = counts.covers === 1 ? "cover on this tab" : "covers on this tab";
+      } else {
+        statTab.textContent = "0";
+        statTabLabel.textContent = "no covers on this tab";
+      }
     }
   } catch {
     statLabel.textContent = "Sift is waking up. Try again.";

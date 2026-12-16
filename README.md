@@ -85,7 +85,7 @@ measure fit on that family, not generalisation to a generator the model has neve
 seen. That gap is the reason the borderline band still goes to the second opinion.
 <!-- MATRIX:END -->
 
-A blocked image is never removed. It gets a soft lilac cover with a flower, a
+A blocked image is never removed. It gets a soft lilac cover with the mark, a
 **blocked by sift** badge, and a **tap to peek** hint. Clicking the cover reveals the picture
 and removes the cover. The first click can never follow the link behind the image, and the
 same guard covers keyboard activation. Sift intercepts pointer events at `document_start`,
@@ -156,7 +156,7 @@ extension/
   offscreen/ort.*         vendored onnxruntime-web
   model/sift-local.onnx   the fine-tuned detector, fp32, 10.2 MB
   popup/popup.html        on/off, weekly count, per-site pause, engine status
-  icons/                  purple flower mark
+  icons/                  covered-frame mark
 api/
   score-page.js           article-text classifier
   score-image.js          per-image vision classifier (second opinion)

@@ -13,7 +13,7 @@
  *   2. the on-device model or a known-generator heuristic says AI instantly
  *   3. Gemini's second opinion says AI on a borderline image
  *
- * Blocked images get a soft lilac cover with a flower, a "blocked by sift"
+ * Blocked images get a soft lilac cover with the covered-frame mark, a "blocked by sift"
  * badge, and a "tap to peek" hint. Clicking a cover reveals that one picture.
  * A first click can never follow the link behind the image.
  *
@@ -44,10 +44,6 @@
    */
   const GENERATOR_HOSTS = /(openai|midjourney|dall[-_]?e|stability|ideogram|leonardo|thispersondoesnotexist|thiscatdoesnotexist|thisponydoesnotexist|generated\.photos|deepai|nightcafe|craiyon|flux1|stablediffusion)/i;
   const AI_ALT = /\b(ai[- ]?generated|midjourney|dall[- ]?e|stable diffusion|generated (with|by|using) ai|ai art)\b/i;
-  const GENERATOR_DIMS = new Set([
-    "1024x1024", "1024x1792", "1792x1024", "768x768", "512x512",
-    "896x1152", "1152x896", "1216x832", "832x1216", "1024x576", "576x1024"
-  ]);
 
   function localVerdict(img) {
     const src = img.currentSrc || img.src || "";
@@ -55,12 +51,10 @@
 
     if (AI_ALT.test(img.alt || "")) return { ai: 1, confidence: "high", local: "alt" };
 
-    const w = img.naturalWidth || 0;
-    const h = img.naturalHeight || 0;
-    if (w >= 512 && GENERATOR_DIMS.has(`${w}x${h}`)) {
-      return { ai: 0.9, confidence: "medium", local: "dims" };
-    }
-
+    // Image dimensions deliberately do NOT pre-block here: plain real
+    // photos are uploaded at generator-shaped sizes (1024x1024 etc.) all
+    // the time, and a cover that survives the vision judge is worse than
+    // one short checking cover.
     return null;
   }
 
@@ -75,17 +69,17 @@
   let enabled = true;
   let flagged = false;
   let lastVerdict = null;
-  let flowerUrl = "";
+  let markUrl = "";
 
   try {
-    flowerUrl = chrome.runtime.getURL("icons/flower.svg");
+    markUrl = chrome.runtime.getURL("icons/mark.svg");
   } catch {
-    flowerUrl = "";
+    markUrl = "";
   }
 
-  function flower() {
+  function mark() {
     const img = document.createElement("img");
-    img.src = flowerUrl;
+    img.src = markUrl;
     img.alt = "";
     img.setAttribute("aria-hidden", "true");
     // Our own overlay art must never be hidden by the shield rule.
@@ -248,16 +242,16 @@
     badge.className = "sift-cover-badge";
     const badgeLabel = document.createElement("span");
     badgeLabel.textContent = checking ? "sift is checking" : "blocked by sift";
-    badge.append(flower(), badgeLabel);
+    badge.append(mark(), badgeLabel);
 
-    const mark = flower();
-    mark.className = "sift-cover-mark";
+    const markImg = mark();
+    markImg.className = "sift-cover-mark";
 
     const hint = document.createElement("span");
     hint.className = "sift-cover-hint";
     hint.textContent = checking ? "" : "tap to peek";
 
-    cover.append(badge, mark, hint);
+    cover.append(badge, markImg, hint);
 
     const entry = { cover, parent, observer: null, checking, blocker: null, img, since: Date.now(), ttl: null };
     covers.set(img, entry);
@@ -811,7 +805,10 @@
     const paused = Array.isArray(stored.pausedSites) ? stored.pausedSites : [];
 
     if (!enabled || paused.includes(location.hostname)) {
-      // Sift is off here: give the page back, untouched.
+      // Sift is off here: give the page back, untouched. Paused also drops
+      // `enabled`, so the sift:verdict listener cannot cover anything even
+      // if the page scorer still fires.
+      if (paused.includes(location.hostname)) enabled = false;
       disarmHide();
       markAllSafe();
       return;
@@ -859,6 +856,34 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes.enabled || changes.blurImages || changes.pausedSites) location.reload();
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* messages from the popup and the context menu                        */
+  /* ------------------------------------------------------------------ */
+
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (!msg || typeof msg.type !== "string") return;
+
+    if (msg.type === "siftCount") {
+      // What this tab actually shows, not what the week's counter says.
+      reply({
+        covers: covers.size,
+        blurred: document.querySelectorAll("img.sift-blurred").length,
+        revealed: document.querySelectorAll('[data-sift-revealed="1"]').length
+      });
+      return;
+    }
+
+    if (msg.type === "siftRevealAll") {
+      let revealed = 0;
+      for (const img of [...covers.keys()]) {
+        unblur(img);
+        revealed += 1;
+      }
+      reply({ ok: true, revealed });
+      return true;
+    }
   });
 
   // Both of these must exist before the page's own scripts run: the gate

@@ -1,6 +1,6 @@
 /* ============================================================
-   Sift — purple flower-monster design system
-   Pastel lilac surfaces, chunky rounds, tight Geist display.
+   Sift — deep purple design system
+   Violet surfaces, chunky rounds, tight Geist display.
    ============================================================ */
 
 :root {
@@ -305,15 +305,6 @@ button:focus-visible {
   animation: orb-bob 7s ease-in-out infinite;
 }
 
-.orb-flower {
-  position: relative;
-  z-index: 2;
-  width: 38%;
-  height: 38%;
-  filter: drop-shadow(0 10px 26px rgba(33, 16, 63, 0.42));
-  animation: flower-spin 42s linear infinite;
-}
-
 .orb-badge {
   position: absolute;
   top: 3%;
@@ -371,8 +362,6 @@ button:focus-visible {
   0%, 100% { transform: translateY(0); }
   50%      { transform: translateY(-10px); }
 }
-@keyframes flower-spin {
-  from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }
 }
 @keyframes badge-float {
@@ -925,13 +914,6 @@ button:focus-visible {
   height: 15px;
 }
 
-.shot-flower {
-  width: 3.6rem;
-  height: 3.6rem;
-  filter: drop-shadow(0 8px 18px rgba(43, 16, 85, 0.35));
-  animation: flower-spin 34s linear infinite;
-}
-
 .shot-hint {
   font-family: var(--mono);
   font-size: 0.62rem;
@@ -1027,18 +1009,6 @@ button:focus-visible {
   color: #e6dcfb;
   font-size: 1rem;
   line-height: 1.65;
-}
-
-.claim-flower {
-  position: absolute;
-  right: clamp(1rem, 5vw, 6rem);
-  top: 50%;
-  translate: 0 -50%;
-  width: clamp(13rem, 24vw, 21rem);
-  opacity: 0.92;
-  filter: drop-shadow(0 1rem 2rem rgba(21, 10, 43, 0.42));
-  pointer-events: none;
-  animation: flower-spin 52s linear infinite;
 }
 
 /* ---------------- article ---------------- */
@@ -1200,7 +1170,6 @@ figcaption {
 @media (max-width: 760px) {
   .test-grid { grid-template-columns: 1fr; }
   .showcase { grid-template-columns: 1fr; }
-  .claim-flower { opacity: 0.24; width: 18rem; right: -3rem; }
 }
 
 @media (max-width: 640px) {
@@ -1217,9 +1186,7 @@ figcaption {
   .orb-glow,
   .orb-main,
   .orb-chip,
-  .orb-flower,
   .orb-badge,
-  .claim-flower,
   .spark,
   .marquee-track { animation: none; }
   .btn,

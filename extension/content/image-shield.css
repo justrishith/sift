@@ -171,7 +171,7 @@ img.sift-blurred {
   display: none;
 }
 
-/* Really small images get just the flower. */
+/* Really small images get just the covered-frame mark. */
 .sift-cover-tiny .sift-cover-badge {
   top: 5px;
   left: 5px;

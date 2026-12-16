@@ -64,6 +64,15 @@
 
   async function run() {
     if (!/^https?:/.test(location.protocol)) return;
+
+    // A paused site never gets judged, not even for nothing.
+    try {
+      const { pausedSites } = await chrome.storage.local.get("pausedSites");
+      if (Array.isArray(pausedSites) && pausedSites.includes(location.hostname)) return;
+    } catch {
+      /* fall through and score */
+    }
+
     if (forceDemo()) return;
 
     const node = articleNode();

@@ -2,11 +2,22 @@
   "manifest_version": 3,
   "name": "Sift",
   "short_name": "Sift",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Blurs AI-generated images before you see them. Its own model runs on your device.",
   "minimum_chrome_version": "121",
 
-  "permissions": ["storage", "offscreen", "tabs"],
+  "permissions": ["storage", "offscreen", "tabs", "contextMenus"],
+
+  "commands": {
+    "toggle-sift": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Turn Sift on or off"
+    },
+    "pause-site": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Pause Sift on the current site"
+    }
+  },
 
   "host_permissions": ["<all_urls>"],
 

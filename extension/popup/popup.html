@@ -5,21 +5,24 @@
 <title>Sift</title>
 <style>
   :root {
-    --ink: #1b1033;
-    --ink-soft: #4b4459;
-    --muted: #6f6685;
-    --violet: #7c3aed;
-    --violet-soft: #ede6ff;
-    --surface: #fbf9ff;
-    --card: #ffffff;
-    --line: #ece5f8;
+    --bg: #150a2e;
+    --bg-soft: #1d1040;
+    --card: rgba(255, 255, 255, 0.055);
+    --card-line: rgba(196, 181, 253, 0.16);
+    --ink: #f4eeff;
+    --ink-soft: rgba(244, 238, 255, 0.78);
+    --muted: rgba(244, 238, 255, 0.55);
+    --violet: #a78bfa;
+    --violet-strong: #7c3aed;
   }
   * { box-sizing: border-box; }
   body {
-    width: 308px;
+    width: 312px;
     margin: 0;
     padding: 0;
-    background: var(--surface);
+    background:
+      radial-gradient(120% 70% at 18% -10%, rgba(124, 58, 237, 0.35), rgba(124, 58, 237, 0) 60%),
+      var(--bg);
     color: var(--ink);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
@@ -30,10 +33,20 @@
   header {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 16px 18px 14px;
+    gap: 11px;
+    padding: 17px 18px 15px;
   }
-  header img { width: 30px; height: 30px; flex: none; }
+  header .tile {
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 10px;
+    background: linear-gradient(160deg, #8b5cf6, #5b21b6);
+    box-shadow: 0 2px 10px rgba(124, 58, 237, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    display: grid;
+    place-items: center;
+  }
+  header .tile img { width: 21px; height: 21px; display: block; }
   .brand {
     font-size: 21px;
     font-weight: 700;
@@ -53,42 +66,63 @@
     margin-left: auto;
     padding: 3px 9px;
     border-radius: 999px;
-    background: var(--violet-soft);
-    color: #5b21b6;
+    background: rgba(167, 139, 250, 0.14);
+    color: var(--violet);
     font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.04em;
   }
 
-  /* ---------- stat ---------- */
-  .stat {
+  /* ---------- hero stat ---------- */
+  .hero {
     margin: 0 18px 14px;
-    padding: 18px 18px 16px;
+    padding: 18px 18px 15px;
     border-radius: 16px;
-    background: linear-gradient(158deg, #22003f, #3b125e);
-    color: #f3e8ff;
+    background: linear-gradient(150deg, rgba(124, 58, 237, 0.34), rgba(76, 29, 149, 0.30));
+    border: 1px solid rgba(196, 181, 253, 0.22);
+    color: #f8f4ff;
     position: relative;
     overflow: hidden;
   }
-  .stat::after {
+  .hero::after {
     content: "";
     position: absolute;
-    inset: auto -30% -60% 20%;
-    height: 120px;
-    background: radial-gradient(closest-side, rgba(168, 126, 206, 0.55), transparent);
+    inset: auto -30% -65% 22%;
+    height: 110px;
+    background: radial-gradient(closest-side, rgba(196, 181, 253, 0.28), transparent);
     pointer-events: none;
   }
-  .stat-num {
+  .hero-num {
     font-size: 40px;
     font-weight: 700;
     letter-spacing: -0.05em;
     line-height: 1;
     color: #fff;
   }
-  .stat-label {
+  .hero-label {
     margin-top: 6px;
     font-size: 12px;
-    color: rgba(243, 232, 255, 0.72);
+    color: rgba(248, 244, 255, 0.72);
+  }
+  .hero-mini {
+    display: flex;
+    gap: 16px;
+    margin-top: 13px;
+    padding-top: 11px;
+    border-top: 1px solid rgba(196, 181, 253, 0.2);
+  }
+  .mini b {
+    display: block;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #fff;
+  }
+  .mini span {
+    display: block;
+    margin-top: 2px;
+    font-size: 10.5px;
+    color: rgba(248, 244, 255, 0.6);
   }
 
   /* ---------- rows ---------- */
@@ -96,7 +130,7 @@
     margin: 0 18px;
     border-radius: 14px;
     background: var(--card);
-    border: 1px solid var(--line);
+    border: 1px solid var(--card-line);
     overflow: hidden;
   }
   .row {
@@ -107,7 +141,7 @@
     padding: 13px 15px;
     cursor: pointer;
   }
-  .row + .row { border-top: 1px solid var(--line); }
+  .row + .row { border-top: 1px solid var(--card-line); }
   .row-text { min-width: 0; }
   .row-title {
     display: block;
@@ -137,7 +171,7 @@
     height: 23px;
     margin: 0;
     border-radius: 999px;
-    background: #ddd6ea;
+    background: rgba(255, 255, 255, 0.14);
     position: relative;
     cursor: pointer;
     transition: background 160ms ease;
@@ -151,10 +185,10 @@
     height: 17px;
     border-radius: 50%;
     background: #fff;
-    box-shadow: 0 1px 3px rgba(27, 16, 51, 0.28);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     transition: transform 160ms cubic-bezier(0.4, 0, 0.2, 1);
   }
-  .switch:checked { background: var(--violet); }
+  .switch:checked { background: var(--violet-strong); }
   .switch:checked::after { transform: translateX(17px); }
   .switch:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 
@@ -166,9 +200,10 @@
     margin: 14px 18px 0;
     padding: 10px 13px;
     border-radius: 12px;
-    background: var(--violet-soft);
+    background: rgba(167, 139, 250, 0.1);
+    border: 1px solid rgba(167, 139, 250, 0.18);
     font-size: 11.5px;
-    color: #4c1d95;
+    color: rgba(244, 238, 255, 0.82);
   }
   .dot {
     width: 7px;
@@ -177,10 +212,26 @@
     background: #9ca3af;
     flex: none;
   }
-  .dot.ready { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16); }
-  .engine b { font-weight: 650; }
+  .dot.ready { background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18); }
+  .engine b { font-weight: 650; color: #fff; }
 
-  /* ---------- footer ---------- */
+  /* ---------- keys + footer ---------- */
+  .keys {
+    margin: 10px 18px 0;
+    display: flex;
+    gap: 8px;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  kbd {
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--card-line);
+    font-family: inherit;
+    font-size: 10px;
+    color: var(--ink-soft);
+  }
   footer {
     display: flex;
     align-items: center;
@@ -201,17 +252,21 @@
 <body>
 
 <header>
-  <img src="../icons/flower.svg" alt="">
+  <span class="tile"><img src="../icons/mark.svg" alt=""></span>
   <div>
     <div class="brand">sift<span>.</span></div>
     <span class="tagline">the AI slop blocker</span>
   </div>
-  <span class="version" id="version">v0.6</span>
+  <span class="version" id="version">v0.7</span>
 </header>
 
-<div class="stat">
-  <div class="stat-num" id="statNum">0</div>
-  <div class="stat-label" id="statLabel">pictures covered this week</div>
+<div class="hero">
+  <div class="hero-num" id="statNum">0</div>
+  <div class="hero-label" id="statLabel">pictures covered this week</div>
+  <div class="hero-mini">
+    <div class="mini"><b id="statPages">0</b><span>pages judged</span></div>
+    <div class="mini"><b id="statTab">—</b><span id="statTabLabel">covers on this tab</span></div>
+  </div>
 </div>
 
 <div class="rows">
@@ -230,6 +285,11 @@
     </span>
     <input class="switch" id="siteToggle" type="checkbox">
   </label>
+</div>
+
+<div class="keys" id="keysRow" hidden>
+  <span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> toggle</span>
+  <span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> pause site</span>
 </div>
 
 <div class="engine" id="engine">
